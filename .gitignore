@@ -1,0 +1,16 @@
+# Datasets are shared on Google Drive, not in git
+data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Secrets and local settings
+.env
+
+# OS files
+.DS_Store
+Thumbs.db
