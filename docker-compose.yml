@@ -1,0 +1,54 @@
+# Rain Masters - Data Management project
+# Start:   docker compose up -d
+# Run:     docker compose run --rm app python 06_load_raw_to_mongo.py
+# Stop:    docker compose down        (data in MongoDB is kept)
+# Reset:   docker compose down -v     (deletes the MongoDB data)
+
+name: rain-masters               # separate from the course lab (data-management-lab)
+
+services:
+  mongo:
+    image: mongo:8.0.9          # same image as the course lab, already downloaded
+    container_name: rain_masters_mongo
+    ports:
+      - "127.0.0.1:27018:27017"   # Compass on your PC: mongodb://localhost:27018 (27017 is used by the course lab)
+    volumes:
+      - mongodata:/data/db     # database survives restarts
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  neo4j:
+    image: neo4j:5.26.0         # same image as the course lab, already downloaded
+    container_name: rain_masters_neo4j
+    ports:
+      - "127.0.0.1:7475:7474"     # browser: http://localhost:7475 (7474 is used by the course lab)
+      - "127.0.0.1:7688:7687"
+    environment:
+      NEO4J_AUTH: neo4j/rainmasters123
+      NEO4J_server_memory_heap_initial__size: 256m   # small, because the lab Neo4j also runs
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    volumes:
+      - neo4jdata:/data
+
+  app:
+    build: .
+    container_name: rain_masters_app
+    working_dir: /app
+    volumes:
+      - .:/app                 # the project folder: scripts and data/raw
+    environment:
+      MONGO_URI: mongodb://mongo:27017
+      NEO4J_URI: bolt://neo4j:7687
+    depends_on:
+      mongo:
+        condition: service_healthy
+    command: sleep infinity    # stays up so you can run scripts inside it
+
+volumes:
+  mongodata:
+  neo4jdata:

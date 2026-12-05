@@ -1,16 +1,10 @@
-# Datasets are shared on Google Drive, not in git
+# data (scripts se dobara banta hai)
 data/
+cache/
 
-# Python
+# Python / Jupyter
 __pycache__/
-*.py[cod]
-.venv/
-venv/
 .ipynb_checkpoints/
 
-# Secrets and local settings
-.env
-
-# OS files
-.DS_Store
-Thumbs.db
+# editor
+.vscode/
