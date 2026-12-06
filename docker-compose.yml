@@ -1,6 +1,7 @@
 # Rain Masters - Data Management project
+# Setup:   copy .env.example to .env and set NEO4J_PASSWORD (once)
 # Start:   docker compose up -d
-# Run:     docker compose run --rm app python 06_load_raw_to_mongo.py
+# Run:     docker compose run --rm app python 07_load_raw_to_mongo.py
 # Stop:    docker compose down        (data in MongoDB is kept)
 # Reset:   docker compose down -v     (deletes the MongoDB data)
 
@@ -28,12 +29,18 @@ services:
       - "127.0.0.1:7475:7474"     # browser: http://localhost:7475 (7474 is used by the course lab)
       - "127.0.0.1:7688:7687"
     environment:
-      NEO4J_AUTH: neo4j/rainmasters123
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
       NEO4J_server_memory_heap_initial__size: 256m   # small, because the lab Neo4j also runs
       NEO4J_server_memory_heap_max__size: 512m
       NEO4J_server_memory_pagecache_size: 256m
     volumes:
       - neo4jdata:/data
+    healthcheck:               # healthy once Neo4j answers a Cypher query
+      test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
 
   app:
     build: .
@@ -44,8 +51,11 @@ services:
     environment:
       MONGO_URI: mongodb://mongo:27017
       NEO4J_URI: bolt://neo4j:7687
-    depends_on:
+      NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+    depends_on:                # scripts start only when both databases are ready
       mongo:
+        condition: service_healthy
+      neo4j:
         condition: service_healthy
     command: sleep infinity    # stays up so you can run scripts inside it
 
