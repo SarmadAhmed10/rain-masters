@@ -9,9 +9,19 @@ Steps:
    Pages already on disk are not downloaded again, so you can stop and restart.
 3. Parse the saved HTML and write one JSON file.
 
-Needs: pip install requests beautifulsoup4
+On sprint weekends (2021 onward) the page has two result tables: the sprint and
+the race. Only the table under the race heading is used; tables under a heading
+that says "sprint" are skipped.
 
-Jupyter: paste into a cell and run (it starts automatically).
+Broken links fixed by hand (URL_FIXES): the Wikipedia link Jolpica gives for the
+2026 Barcelona Grand Prix returns 404, because the article is called
+"2026 Barcelona-Catalunya Grand Prix". The original link is kept in "jolpica_url".
+
+Output: data/raw/wikipedia_raw/ (HTML + meta per race, Jolpica season lists)
+        data/raw/wikipedia_parsed.json
+Pages already on disk are not downloaded again, so running it again only re-parses.
+
+Run: docker compose run --rm app python 04_wikipedia_scrape.py
 Test on a few races first: main(limit=5)
 """
 import json
@@ -24,13 +34,18 @@ import requests
 from bs4 import BeautifulSoup
 
 YEARS = range(1980, 2027)
-RAW_DIR = Path("wikipedia_raw")
-OUTPUT = "wikipedia_parsed.json"
+RAW_DIR = Path("data/raw/wikipedia_raw")
+OUTPUT = Path("data/raw/wikipedia_parsed.json")
 HEADERS = {
     # Wikipedia asks scripts to identify themselves
     "User-Agent": "RainMasters-UniversityProject/1.0 (Data Management course, University of Milano-Bicocca)"
 }
 WAIT = 1.0  # seconds between requests
+
+# (season, round) -> correct Wikipedia link, where the Jolpica link is broken
+URL_FIXES = {
+    (2026, 7): "https://en.wikipedia.org/wiki/2026_Barcelona-Catalunya_Grand_Prix",
+}
 
 
 # ---------- 1. race list from Jolpica ----------
@@ -58,13 +73,13 @@ def race_list():
     races = []
     for year in YEARS:
         for race in jolpica_season(year)["MRData"]["RaceTable"]["Races"]:
-            races.append({
-                "season": int(race["season"]),
-                "round": int(race["round"]),
-                "race_name": race["raceName"],
-                "date": race["date"],
-                "url": race["url"].replace("http://", "https://"),
-            })
+            key = (int(race["season"]), int(race["round"]))
+            url = race["url"].replace("http://", "https://")
+            rec = {"season": key[0], "round": key[1], "race_name": race["raceName"],
+                   "date": race["date"], "url": URL_FIXES.get(key, url)}
+            if key in URL_FIXES:
+                rec["jolpica_url"] = url          # the broken link, kept for the report
+            races.append(rec)
         print(f"{year}: {sum(1 for x in races if x['season'] == year)} races")
     return races
 
@@ -110,8 +125,16 @@ def parse_weather(soup):
     return None
 
 
+def section_heading(table):
+    """Text of the nearest heading above the table, e.g. "Race" or "Sprint classification"."""
+    h = table.find_previous(["h2", "h3", "h4"])
+    return clean(h.get_text(" ")).lower() if h else ""
+
+
 def parse_classification(soup):
-    """Find the race result table: it has Pos, Laps and a Time/Retired column."""
+    """Find the race result table: it has Pos, Laps and a Time/Retired column,
+    and is not under a sprint heading. Returns (rows, sprint_tables_skipped)."""
+    skipped = 0
     for table in soup.find_all("table", class_="wikitable"):
         rows = table.find_all("tr")
         if not rows:
@@ -119,6 +142,9 @@ def parse_classification(soup):
         header = [clean(c.get_text(" ")).lower().rstrip(".") for c in rows[0].find_all(["th", "td"])]
         laps_key = "laps" if "laps" in header else "lap"  # some pages say "Lap"
         if not ("pos" in header and laps_key in header and any("retired" in h for h in header)):
+            continue
+        if "sprint" in section_heading(table):
+            skipped += 1
             continue
         col = {h: i for i, h in enumerate(header)}
         retired_col = next(i for i, h in enumerate(header) if "retired" in h)
@@ -136,26 +162,27 @@ def parse_classification(soup):
                 "time_retired": cells[retired_col],
                 "grid": cells[col["grid"]] if "grid" in col else None,
             })
-        return result
-    return None
+        return result, skipped
+    return None, skipped
 
 
 def main(limit=None):
-    RAW_DIR.mkdir(exist_ok=True)
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
     races = race_list()
     if limit:
         races = races[:limit]
 
-    out = []
+    out, sprint_skipped = [], 0
     for i, race in enumerate(races, 1):
         meta = download(race)
-        weather, classification = None, None
+        weather, classification, skipped = None, None, 0
         if meta["status"] == 200:
             soup = BeautifulSoup(raw_path(race).read_text(encoding="utf-8"), "html.parser")
             for sup in soup.find_all("sup"):  # footnote numbers, e.g. "16 1" -> "16"
                 sup.decompose()
             weather = parse_weather(soup)
-            classification = parse_classification(soup)
+            classification, skipped = parse_classification(soup)
+        sprint_skipped += bool(skipped)
         out.append({**race, **meta, "weather": weather, "classification": classification})
         print(f"[{i}/{len(races)}] {race['season']} {race['race_name']}: "
               f"weather={weather!r}, classification rows={len(classification) if classification else 0}")
@@ -167,6 +194,7 @@ def main(limit=None):
     print(f"Pages not downloaded: {sum(1 for x in out if x['status'] != 200)}")
     print(f"No weather field: {sum(1 for x in out if not x['weather'])}")
     print(f"No classification table: {sum(1 for x in out if not x['classification'])}")
+    print(f"Sprint weekends (sprint table skipped): {sprint_skipped}")
     print(f"Saved to {OUTPUT}")
 
 
