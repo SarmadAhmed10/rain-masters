@@ -10,11 +10,24 @@ Reads from MongoDB (database rain_masters):
   openf1_raw          intermediate / wet tyres used in the race   2023-2026
 
 Writes:
-  race_rain_labels    one document per race, with every source's label and its evidence
+  race_rain_labels    one document per race, with every source's label, its evidence,
+                      and the final label
 
 Each label is "wet", "dry" or None (source has no data for that race).
 
-Run: docker compose run --rm app python 07_build_rain_labels.py
+FINAL LABEL RULE (from Q1: each source compared with OpenF1 tyres, 2023-2026)
+  1. OpenF1 has data (2023-2026)  -> OpenF1. Intermediate/wet tyres used = ground truth.
+  2. laps_pits says wet            -> wet.   Precision 100% in Q1 (never a false alarm).
+  3. Wikipedia has a weather field -> Wikipedia. Best single source in Q1
+                                      (accuracy 95.6%, recall 72.7%, precision 88.9%).
+  4. only Open-Meteo               -> Open-Meteo. Used only when the Wikipedia field is
+                                      missing. Window and threshold tuned on OpenF1 in
+                                      08a_tune_openmeteo.py (agrees 87/92, wet caught
+                                      10/11); before 2005 the start time is estimated.
+  otherwise                        -> None (e.g. a race not run yet).
+final_source records which step decided.
+
+Run: docker compose run --rm app python 08_build_rain_labels.py
 """
 import os
 import re
@@ -28,7 +41,9 @@ MONGO_URI = os.environ.get("MONGO_URI", "mongodb://localhost:27018")
 DB_NAME = "rain_masters"
 
 # ---- thresholds (change here, every one is written into the output) ----
-METEO_WET_MM = 0.5          # rain during the race window, millimetres
+# Open-Meteo window and threshold: tuned on the OpenF1 races by 08a_tune_openmeteo.py
+METEO_HOURS_BEFORE = 1      # hours of rain counted before the start
+METEO_WET_MM = 0.3          # rain during the race window, millimetres
 RACE_HOURS = 2              # race window length after the start
 LAP_SLOW_RATIO = 1.05       # race laps 5% slower than the circuit's usual pace
 PIT_CLUSTER_DRIVERS = 14    # drivers pitting within 3 laps of each other
@@ -74,12 +89,13 @@ def openmeteo_label(rec):
         return None, {}
     start, estimated = race_start_utc(rec["date"], rec.get("time"), rec["long"])
     end = start + timedelta(hours=RACE_HOURS)
+    lo = start - timedelta(hours=METEO_HOURS_BEFORE)
     hourly = rec["data"]["hourly"]
     total, hours = 0.0, 0
     for t, p in zip(hourly["time"], hourly["precipitation"]):
         ts = datetime.fromisoformat(t).replace(tzinfo=timezone.utc)
         # Open-Meteo: the value at ts is the precipitation of the hour BEFORE ts
-        if start < ts <= end + timedelta(minutes=59) and p is not None:
+        if lo < ts <= end + timedelta(minutes=59) and p is not None:
             total += p
             hours += 1
     evidence = {"precip_mm": round(total, 2), "window_start_utc": start.isoformat(),
@@ -172,6 +188,20 @@ def openf1_labels(openf1_raw, race_dates):
     return out
 
 
+# ---------------- 5. final label ----------------
+def final_label(labels):
+    """Returns (final_label, final_source) following the rule in the module docstring."""
+    if labels["openf1"] is not None:
+        return labels["openf1"], "openf1"
+    if labels["laps_pits"] == "wet":
+        return "wet", "laps_pits"
+    if labels["wikipedia"] is not None:
+        return labels["wikipedia"], "wikipedia"
+    if labels["openmeteo"] is not None:
+        return labels["openmeteo"], "openmeteo"
+    return None, None
+
+
 # ---------------- main ----------------
 def main():
     db = MongoClient(MONGO_URI, serverSelectionTimeoutMS=5000)[DB_NAME]
@@ -196,6 +226,7 @@ def main():
         labels = {"wikipedia": wikipedia_label(w.get("weather")), "openmeteo": m_label,
                   "laps_pits": l_label, "openf1": o_label}
         given = [v for v in labels.values() if v]
+        final, final_src = final_label(labels)
         docs.append({
             "season": w["season"], "round": w["round"], "race_name": w["race_name"],
             "date": w["date"],
@@ -203,9 +234,12 @@ def main():
             "n_sources": len(given),
             "n_wet": given.count("wet"),
             "agree": len(set(given)) <= 1 if given else None,
+            "final_label": final,
+            "final_source": final_src,
             "evidence": {"wikipedia_weather": w.get("weather"), "openmeteo": m_ev,
                          "laps_pits": l_ev, "openf1": o_ev},
-            "thresholds": {"meteo_wet_mm": METEO_WET_MM, "race_hours": RACE_HOURS,
+            "thresholds": {"meteo_hours_before": METEO_HOURS_BEFORE,
+                           "meteo_wet_mm": METEO_WET_MM, "race_hours": RACE_HOURS,
                            "lap_slow_ratio": LAP_SLOW_RATIO,
                            "pit_cluster_drivers": PIT_CLUSTER_DRIVERS},
         })
@@ -217,6 +251,10 @@ def main():
     for src in ("wikipedia", "openmeteo", "laps_pits", "openf1"):
         c = Counter(d["labels"][src] for d in docs)
         print(f"{src:10s} wet {c['wet']:4d} | dry {c['dry']:4d} | no data {c[None]:4d}")
+    fc = Counter((d["final_label"], d["final_source"]) for d in docs)
+    print("\nfinal_label (rule: openf1 > laps_pits wet > wikipedia > openmeteo):")
+    for (lab, src), n in sorted(fc.items(), key=lambda x: (str(x[0][0]), -x[1])):
+        print(f"  {str(lab):4s} from {str(src):10s} {n:4d}")
     multi = [d for d in docs if d["n_sources"] >= 2]
     print(f"\nRaces with 2+ sources: {len(multi)}, all agree: {sum(d['agree'] for d in multi)}, "
           f"disagree: {sum(not d['agree'] for d in multi)}")
