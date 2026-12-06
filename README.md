@@ -63,7 +63,7 @@ Optional: `08a_tune_openmeteo.py` shows how the Open-Meteo threshold in 08 was c
 | MongoDB (Compass) | `mongodb://localhost:27018`                 | database`rain_masters`                                        |
 | Neo4j browser     | [http://localhost:7475](http://localhost:7475) | `bolt://localhost:7688`, user`neo4j`, password from`.env` |
 
-Ports 27018 / 7475 / 7688 are used 
+Ports 27018 / 7475 / 7688 are used
 
 ## Pipeline
 
