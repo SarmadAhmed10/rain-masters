@@ -6,6 +6,13 @@ from both raw Jolpica files:
 
 Output: data/raw/rain_masters_data.json  (same attributes for every year)
 
+Fields kept per record:
+  races      season, round, race_name, date, time, url, circuit_id, lat, long, country
+  results    season, round, driver_id, driver_code, given_name, family_name, nationality,
+             number, constructor_id, constructor_name, grid, position, laps, points, status
+  lap_times  season, round, lap, driver_id, time
+  pit_stops  season, round, driver_id, stop, lap, time, duration
+
 Needs steps 01 and 02 first.
 Run: docker compose run --rm app python 03_build_rain_masters_data.py
 """
@@ -42,10 +49,15 @@ def extract(data, races, results, lap_times, pit_stops):
                     "season": int(r["season"]), "round": int(r["round"]),
                     "driver_id": x["Driver"]["driverId"],
                     "driver_code": x["Driver"].get("code"),   # None before codes existed
+                    "given_name": x["Driver"].get("givenName"),
+                    "family_name": x["Driver"].get("familyName"),
+                    "nationality": x["Driver"].get("nationality"),
                     "number": int(x["number"]),
                     "constructor_id": x["Constructor"]["constructorId"],
                     "constructor_name": x["Constructor"]["name"],
                     "grid": int(x["grid"]), "position": int(x["position"]),
+                    "laps": int(x["laps"]),                     # laps completed
+                    "points": float(x["points"]),
                     "status": x["status"],
                 })
         for rnd, pages in s.get("lap_times", {}).items():
@@ -62,7 +74,10 @@ def extract(data, races, results, lap_times, pit_stops):
                 for p in r.get("PitStops", []):
                     pit_stops.append({
                         "season": int(r["season"]), "round": int(r["round"]),
-                        "driver_id": p["driverId"], "lap": int(p["lap"]),
+                        "driver_id": p["driverId"], "stop": int(p["stop"]),
+                        "lap": int(p["lap"]),
+                        "time": p.get("time"),                  # time of day of the stop
+                        "duration": p.get("duration"),          # seconds as text, e.g. "22.345"
                     })
 
 
