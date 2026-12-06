@@ -1,6 +1,9 @@
-# data (scripts se dobara banta hai)
+# data (rebuilt by the scripts, shared through the release / Google Drive)
 data/
 cache/
+
+# secrets
+.env
 
 # Python / Jupyter
 __pycache__/
