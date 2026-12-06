@@ -13,8 +13,8 @@ Collections:
 
 Each collection is emptied and loaded again, so running it twice gives the same result.
 
-Inside Docker:  docker compose run --rm app python 06_load_raw_to_mongo.py
-On your PC:     python 06_load_raw_to_mongo.py   (uses localhost:27018)
+Inside Docker:  docker compose run --rm app python 07_load_raw_to_mongo.py
+On your PC:     python 07_load_raw_to_mongo.py   (uses localhost:27018)
 """
 import json
 import os
