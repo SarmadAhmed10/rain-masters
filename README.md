@@ -48,8 +48,7 @@ race by race and checks how reliable each one is.
 | MongoDB (Compass) | `mongodb://localhost:27018` | database `rain_masters`                                              |
 | Neo4j browser     | http://localhost:7475         | `bolt://localhost:7688`, user `neo4j`, password `rainmasters123` |
 
-Ports 27018 / 7475 / 7688 are used so the project can run next to the course lab
-(27017 / 7474 / 7687).
+Ports 27018 / 7475 / 7688 are used
 
 ## Pipeline
 
